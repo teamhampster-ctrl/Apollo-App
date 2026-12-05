@@ -729,7 +729,7 @@ function claudeMcpInventoryNotice(entry: WorkLogEntry) {
   // The adapter uses this ID for turn-end inventory, including notices in saved threads.
   return item?.type === "system_notice" &&
     item.mcpSignIn !== undefined &&
-    item.nativeItemRef?.nativeId.startsWith("mcp-sign-in:")
+    item.nativeItemRef?.nativeId?.startsWith("mcp-sign-in:")
     ? item
     : undefined;
 }
