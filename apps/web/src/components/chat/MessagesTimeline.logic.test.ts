@@ -542,7 +542,7 @@ describe("deriveMessagesTimelineRows", () => {
       server: string,
       providerTurnId: ProviderTurnId,
       ordinal: number,
-      inventory = true,
+      nativeId: string | null = `mcp-sign-in:${providerTurnId}:${server}`,
     ): OrchestrationV2ProjectedTurnItem => {
       const id = TurnItemId.make(server);
       const at = DateTime.makeUnsafe(fixture.time(ordinal));
@@ -558,7 +558,7 @@ describe("deriveMessagesTimelineRows", () => {
           providerTurnId,
           nativeItemRef: {
             driver: ProviderDriverKind.make("claudeAgent"),
-            nativeId: inventory ? `mcp-sign-in:${providerTurnId}:${server}` : `tool-auth:${server}`,
+            nativeId,
             strength: "weak",
           },
           parentItemId: null,
@@ -577,10 +577,11 @@ describe("deriveMessagesTimelineRows", () => {
     const first = notice("linear", firstTurn, 1);
     const second = notice("calendar", firstTurn, 2);
     const third = notice("github", secondTurn, 3);
-    const direct = notice("search", secondTurn, 4, false);
+    const direct = notice("search", secondTurn, 4, "tool-auth:search");
+    const missingNativeId = notice("drive", secondTurn, 5, null);
     const input = {
       timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
-        visibleTurnItems: [first, second, third, direct],
+        visibleTurnItems: [first, second, third, direct, missingNativeId],
         optimisticMessages: [],
       }),
       isWorking: false,
@@ -593,6 +594,7 @@ describe("deriveMessagesTimelineRows", () => {
       { kind: "work-toggle", expanded: false, hiddenCount: 2, historyEndOrdinal: 2 },
       { kind: "work-toggle", expanded: false, hiddenCount: 1, historyEndOrdinal: 3 },
       { kind: "work", groupedEntries: [{ projectedItem: direct }] },
+      { kind: "work", groupedEntries: [{ projectedItem: missingNativeId }] },
     ]);
     const group = collapsed[0];
     if (group?.kind !== "work-toggle") throw new Error("Expected a connector sign-in group");
