@@ -724,6 +724,16 @@ export interface StableMessagesTimelineRowsState {
   result: MessagesTimelineRow[];
 }
 
+function claudeMcpInventoryNotice(entry: WorkLogEntry) {
+  const item = entry.projectedItem?.item;
+  // The adapter uses this ID for turn-end inventory, including notices in saved threads.
+  return item?.type === "system_notice" &&
+    item.mcpSignIn !== undefined &&
+    item.nativeItemRef?.nativeId.startsWith("mcp-sign-in:")
+    ? item
+    : undefined;
+}
+
 function workGroupId(timelineEntryId: string): string {
   return `work-group:${timelineEntryId}`;
 }
@@ -2212,6 +2222,48 @@ export function deriveMessagesTimelineRows(
     }
 
     if (timelineEntry.kind === "work") {
+      const mcpNotice = claudeMcpInventoryNotice(timelineEntry.entry);
+      if (mcpNotice !== undefined) {
+        const groupedEntries = [timelineEntry.entry];
+        let cursor = index + 1;
+        while (cursor < timelineEntries.length) {
+          const next = timelineEntries[cursor];
+          if (
+            next?.kind !== "work" ||
+            claudeMcpInventoryNotice(next.entry)?.providerTurnId !== mcpNotice.providerTurnId ||
+            next.entry.runId !== timelineEntry.entry.runId ||
+            next.attempt?.id !== timelineEntry.attempt?.id ||
+            collapsedEntryIds.has(next.id) ||
+            collapsedSupersededEntryIds.has(next.id) ||
+            foldsByAnchorEntryId.has(next.id) ||
+            supersededFoldsByAnchorEntryId.has(next.id)
+          ) {
+            break;
+          }
+          groupedEntries.push(next.entry);
+          cursor += 1;
+        }
+        const groupId = workGroupId(timelineEntry.id);
+        const expanded = input.expandedWorkGroupIds?.has(groupId) ?? false;
+        nextRows.push({
+          kind: "work-toggle",
+          id: `work-toggle:${timelineEntry.id}`,
+          createdAt: timelineEntry.createdAt,
+          historyEndOrdinal: timelineEntryHistoryOrdinal(timelineEntries[cursor - 1]),
+          runId: timelineEntry.entry.runId ?? null,
+          groupId,
+          hiddenCount: groupedEntries.length,
+          expanded,
+          summary: resolve(msg("MCP connector sign-ins")),
+          summaryKind: "other",
+          hasFailure: false,
+        });
+        if (expanded) {
+          nextRows.push(expandedWorkGroupRow(groupId, timelineEntry.createdAt, groupedEntries));
+        }
+        index = cursor - 1;
+        continue;
+      }
       if (
         isPendingApproval(timelineEntry.entry) ||
         (timelineEntry.entry.runId != null && itemizedRunIds.has(timelineEntry.entry.runId)) ||

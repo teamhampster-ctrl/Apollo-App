@@ -4,6 +4,7 @@ import {
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   TurnItemId,
@@ -532,6 +533,79 @@ describe("deriveMessagesTimelineRows", () => {
       expect(row).toMatchObject({ kind: "work", groupedEntries: [notice.entry] });
     },
   );
+
+  it("folds Claude connector inventory notices while keeping individual sign-in actions", () => {
+    const fixture = makeStreamingTimelineFixture();
+    const firstTurn = ProviderTurnId.make("first-turn");
+    const secondTurn = ProviderTurnId.make("second-turn");
+    const notice = (
+      server: string,
+      providerTurnId: ProviderTurnId,
+      ordinal: number,
+      inventory = true,
+    ): OrchestrationV2ProjectedTurnItem => {
+      const id = TurnItemId.make(server);
+      const at = DateTime.makeUnsafe(fixture.time(ordinal));
+      return {
+        ...fixture.visibleTurnItems[0]!,
+        sourceItemId: id,
+        item: {
+          id,
+          threadId: fixture.threadId,
+          runId: fixture.runId,
+          nodeId: null,
+          providerThreadId: ProviderThreadId.make("claude-session"),
+          providerTurnId,
+          nativeItemRef: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            nativeId: inventory ? `mcp-sign-in:${providerTurnId}:${server}` : `tool-auth:${server}`,
+            strength: "weak",
+          },
+          parentItemId: null,
+          ordinal,
+          startedAt: at,
+          completedAt: at,
+          updatedAt: at,
+          status: "completed",
+          type: "system_notice",
+          title: server,
+          message: `Sign in to ${server}.`,
+          mcpSignIn: { server },
+        },
+      };
+    };
+    const first = notice("linear", firstTurn, 1);
+    const second = notice("calendar", firstTurn, 2);
+    const third = notice("github", secondTurn, 3);
+    const direct = notice("search", secondTurn, 4, false);
+    const input = {
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [first, second, third, direct],
+        optimisticMessages: [],
+      }),
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    };
+
+    const collapsed = deriveMessagesTimelineRows(input);
+    expect(collapsed).toMatchObject([
+      { kind: "work-toggle", expanded: false, hiddenCount: 2, historyEndOrdinal: 2 },
+      { kind: "work-toggle", expanded: false, hiddenCount: 1, historyEndOrdinal: 3 },
+      { kind: "work", groupedEntries: [{ projectedItem: direct }] },
+    ]);
+    const group = collapsed[0];
+    if (group?.kind !== "work-toggle") throw new Error("Expected a connector sign-in group");
+    const expanded = deriveMessagesTimelineRows({
+      ...input,
+      expandedWorkGroupIds: new Set([group.groupId]),
+    });
+    expect(expanded[1]).toMatchObject({
+      kind: "work",
+      isExpandedToolGroup: true,
+      groupedEntries: [{ projectedItem: first }, { projectedItem: second }],
+    });
+  });
 
   it.each(["info", "warning", "error", undefined] as const)(
     "renders %s notices with compatible severity",
