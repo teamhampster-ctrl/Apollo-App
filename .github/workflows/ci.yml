@@ -10,7 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  # Use a separate group for Apollo's GitHub-hosted runner pool.
+  group: ci-${{ github.repository == 'teamhampster-ctrl/Apollo-App' && 'apollo-' || '' }}${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Apollo uses standard GitHub-hosted runners on its fork.
